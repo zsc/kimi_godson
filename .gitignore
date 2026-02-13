@@ -1,0 +1,30 @@
+# Verilator build artifacts
+obj_dir/
+
+# Waveform files
+*.vcd
+*.fst
+*.lxt
+
+# Icarus Verilog
+*.vvp
+
+# Editor/IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Compiled object files
+*.o
+*.a
+*.so
+
+# Executables
+Vgodson2_tb
+godson2_tb
+
+# Log files
+*.log
