@@ -192,6 +192,7 @@ typedef enum logic [7:0] {
     OP_AND    = 8'h03,
     OP_OR     = 8'h04,
     OP_XOR    = 8'h05,
+    OP_SLT    = 8'h06,  // Set less than
     OP_ADDI   = 8'h11,
     OP_LW     = 8'h21,  // Load word
     OP_LD     = 8'h22,  // Load double
@@ -201,6 +202,7 @@ typedef enum logic [7:0] {
     OP_BNE    = 8'h42,
     OP_JAL    = 8'h51,
     OP_JR     = 8'h52,
+    OP_EBREAK = 8'h61,  // Environment break (halt)
     OP_HALT   = 8'hFE,
     OP_ILLEGAL = 8'hFF
 } opcode_t;

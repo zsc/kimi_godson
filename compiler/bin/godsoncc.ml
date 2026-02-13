@@ -9,7 +9,7 @@ let main () =
   let output_file = ref "program.hex" in
   let dump_ast = ref false in
   let dump_asm = ref false in
-  let stack_top = ref 0x800L in
+  let stack_top = ref 0x400L in  (* 1024, within ADDI range *)
   let result_addr = ref 0L in
   
   let args = [

@@ -206,9 +206,12 @@ let rec gen_stmt ctx = function
 let generate_program prog stack_size ~stack_top ~result_addr =
   let ctx = create_ctx stack_size in
   
-  (* Prologue: setup stack pointer *)
+  (* Prologue: setup stack pointer - use ADDI for small values *)
   emit ctx (AComment "Prologue: setup stack pointer");
-  emit ctx (ALi (sp, stack_top));
+  if stack_top >= -2048L && stack_top <= 2047L then
+    emit ctx (AAddi (sp, zero, stack_top))
+  else
+    emit ctx (ALi (sp, stack_top));
   
   (* Generate main function body *)
   List.iter (gen_stmt ctx) prog.main;

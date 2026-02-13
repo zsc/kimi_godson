@@ -265,6 +265,7 @@ module fetch_decode (
                     3'b111: result.op = OP_AND;
                     3'b110: result.op = OP_OR;
                     3'b100: result.op = OP_XOR;
+                    3'b010: result.op = OP_SLT;  // Set less than
                     default: result.op = OP_ILLEGAL;
                 endcase
                 
@@ -275,7 +276,7 @@ module fetch_decode (
             end
             
             5'b00100: begin  // I-type arithmetic
-                result.writes_rd = 1'b1;
+                result.writes_rd = (inst[11:7] != 0);  // x0 is not writable
                 result.lsrc1 = inst[19:15];
                 result.ldest = inst[11:7];
                 result.imm = inst[31:20];
@@ -290,7 +291,7 @@ module fetch_decode (
             end
             
             5'b00000: begin  // Load
-                result.writes_rd = 1'b1;
+                result.writes_rd = (inst[11:7] != 0);
                 result.lsrc1 = inst[19:15];
                 result.ldest = inst[11:7];
                 result.imm = inst[31:20];
@@ -334,13 +335,20 @@ module fetch_decode (
             end
             
             5'b11011: begin  // JAL
-                result.writes_rd = 1'b1;
+                result.writes_rd = (inst[11:7] != 0);
                 result.ldest = inst[11:7];
                 result.is_branch = 1'b1;
                 result.op = OP_JAL;
                 result.fu = FU_ALU1;
                 result.pred_taken = 1'b1;
                 result.pred_target = br_target;
+            end
+            
+            5'b11100: begin  // SYSTEM (ECALL/EBREAK)
+                if (inst[20])  // EBREAK (inst[20] = 1)
+                    result.op = OP_EBREAK;
+                else
+                    result.op = OP_ILLEGAL;
             end
             
             default: begin

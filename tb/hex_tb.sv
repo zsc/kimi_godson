@@ -131,7 +131,7 @@ module hex_tb (
     always @(posedge clk) begin
         if (imem_req_valid) begin
             int word_addr;
-            word_addr = (imem_req_addr - IMEM_BASE) >> 2;
+            word_addr = int'((imem_req_addr - IMEM_BASE) >> 2);
             if (word_addr >= 0 && word_addr + 3 < IMEM_SIZE) begin
                 imem_resp_data <= {imem[word_addr+3], imem[word_addr+2], 
                                    imem[word_addr+1], imem[word_addr]};
@@ -221,6 +221,12 @@ module hex_tb (
         while (cycle_count < MAX_CYCLES && !trace_halt) begin
             @(posedge clk);
             cycle_count++;
+            
+            // Debug: show first few cycles
+            if (cycle_count <= 20) begin
+                $display("Cycle %0d: PC=%h imem_req=%b dmem_req=%b halt=%b",
+                    cycle_count, debug_pc, imem_req_valid, dmem_req_valid, trace_halt);
+            end
             
             // Display commit trace
             for (int i = 0; i < COMMIT_W; i++) begin

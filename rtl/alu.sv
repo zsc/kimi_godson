@@ -38,8 +38,10 @@ module alu (
             OP_AND:  alu_result = op1_data & op2_data;
             OP_OR:   alu_result = op1_data | op2_data;
             OP_XOR:  alu_result = op1_data ^ op2_data;
+            OP_SLT:  alu_result = ($signed(op1_data) < $signed(op2_data)) ? 64'd1 : 64'd0;
             OP_ADDI: alu_result = op1_data + {{48{issue_uop.imm[15]}}, issue_uop.imm};  // Sign extend
             OP_NOP:  alu_result = '0;
+            OP_EBREAK,
             OP_HALT: alu_result = '0;
             OP_ILLEGAL: begin
                 alu_ex = 1'b1;

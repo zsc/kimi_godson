@@ -353,7 +353,7 @@ module godson2_core (
         for (int i = 0; i < COMMIT_W; i++) begin
             trace_valid[i] = commit[i].valid;
         end
-        trace_halt = commit[0].valid && (commit[0].op == OP_HALT);
+        trace_halt = commit[0].valid && ((commit[0].op == OP_HALT) || (commit[0].op == OP_EBREAK));
     end
     
     // =========================================================================
