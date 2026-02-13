@@ -28,3 +28,20 @@ godson2_tb
 
 # Log files
 *.log
+
+# OCaml build artifacts
+_build/
+*.byte
+*.native
+*.cmi
+*.cmo
+*.cmx
+*.cma
+*.cmxa
+*.cmxs
+*.o
+*.a
+*.so
+
+# Hex files (generated)
+*.hex

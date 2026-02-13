@@ -1,0 +1,16 @@
+(lang dune 3.0)
+(name godsoncc)
+(version 0.1.0)
+(generate_opam_files true)
+
+(package
+ (name godsoncc)
+ (synopsis "Godson-2 C Compiler")
+ (description "A minimal C compiler for Godson-2 ISA")
+ (depends
+  (ocaml (>= 4.14))
+  (dune (>= 3.0))
+  (menhir (>= 20220210))
+  (ppx_deriving (>= 5.0))))
+
+(using menhir 2.1)

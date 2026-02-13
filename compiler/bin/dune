@@ -1,0 +1,4 @@
+(executable
+ (name godsoncc)
+ (public_name godsoncc)
+ (libraries godsoncc_lib))
