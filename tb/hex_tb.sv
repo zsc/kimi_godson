@@ -3,7 +3,9 @@
 
 `include "godson2_defines.sv"
 
-module hex_tb;
+module hex_tb (
+    output logic test_passed
+);
 
     // =========================================================================
     // Parameters (can be overridden from command line)
@@ -188,7 +190,6 @@ module hex_tb;
     // =========================================================================
     integer cycle_count;
     logic [63:0] result_value;
-    logic        test_passed;
     
     // Read expected result from plusarg
     longint expected_val;
