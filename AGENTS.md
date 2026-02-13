@@ -779,6 +779,194 @@ if ROQ[head].ex==1:
 1. 乱序执行/有序提交 + CAM 重命名（RAW 正确、WAR/WAW 消除）
 2. 分支猜错/异常可恢复（不提交错路径/异常后指令）
 3. 提交 trace 可与参考模型对齐（可测）
+
+---
+
+## 13. OCaml 编译器：C -> AST -> Godson 指令流 -> Verilator 端到端
+
+> 目标：在本工程中新增一个 **OCaml 实现的最小 C 子集编译器** `godsoncc`，能够把 C 程序（如 `factorial.c / fibonacci.c / mandelbrot.c`）解析成 OCaml AST，并生成当前 Godson-2 风格核心可执行的 **32-bit 指令流**（`program.hex`）。  
+> 同时扩展 testbench，使其能加载该指令流并用 Verilator 运行，得到可验证的程序结果（写内存 / HALT / trace）。
+
+### 13.1 范围（本节必须实现）
+- 编译器（OCaml）：
+  - 输入：单文件 C（无预处理器，或仅支持极少量 `#define` 的子集，见 13.4.2）
+  - 输出：`program.hex`（每行一个 32-bit 指令 word 的十六进制文本），可被 `tb` 加载
+  - 必须提供：`--dump-ast`（打印/导出 AST）、`--emit-hex`（输出 hex）
+- 示例程序（C）：
+  - 至少提供可通过编译+仿真的 3 个示例：`factorial`、`fibonacci`、`mandelbrot`
+- 端到端仿真（Verilator）：
+  - testbench 支持 `+imem=<hexfile>` 加载指令
+  - 支持简单数据存储器模型（always-hit/单周期）以跑通 load/store
+  - 程序通过约定方式输出结果（见 13.3），仿真端检查并打印
+
+### 13.2 非目标（允许后续扩展）
+- 不追求完整 C（指针/结构体/浮点/可变参数/复杂初始化/多文件链接等）
+- 不追求优化（可以先做到“能跑”）
+- 不要求实现完整 libc；仅提供极小 runtime 支撑 `_start/main/exit`
+
+### 13.3 目标 ISA：Godson-ISA-RV64-Min（建议实现以保证可编译 C）
+
+> 说明：当前 RTL 的译码更接近 RISC-V RV64I 编码。本节定义一个“最小可测 ISA 子集”，用于编译器和 testbench 的统一目标。
+
+#### 13.3.1 基本约定
+- 指令长度：32-bit
+- 寄存器：32 个整数寄存器 `x0..x31`（对应逻辑寄存器号 `0..31`）
+- 端序：little-endian（数据存储器按 byte 写入；指令 word 按数值加载即可）
+- `x0` 语义：**硬连线为 0**（写入被丢弃；读出恒为 0）
+- 程序入口：PC reset 为 `0x0000_0000_0000_1000`（与现有 `fetch_decode` 一致）
+
+#### 13.3.2 必须支持的指令与语义
+为支持示例程序，建议最小集合为：
+- 算术/逻辑：
+  - `ADD rd, rs1, rs2`
+  - `SUB rd, rs1, rs2`
+  - `AND/OR/XOR rd, rs1, rs2`
+  - `ADDI rd, rs1, imm12`（**必须正确符号扩展**）
+  - `MUL rd, rs1, rs2`（用于 `mandelbrot` 的固定点乘法；可先 1-cycle stub）
+- 移位立即数（固定点缩放用）：
+  - `SLLI rd, rs1, shamt`
+  - `SRLI rd, rs1, shamt`
+  - `SRAI rd, rs1, shamt`
+- 访存（always-hit stub）：
+  - `LD rd, imm12(rs1)`
+  - `SD rs2, imm12(rs1)`
+  -（可选）`LW/SW`（若实现 word 语义）
+- 控制流：
+  - `BEQ rs1, rs2, imm13`
+  - `BNE rs1, rs2, imm13`
+  - `JAL rd, imm21`（支持 `jal x0, label` 作为无条件跳转）
+- 结束指令（仿真终止）：
+  - `EBREAK`：提交后 testbench 结束仿真（或触发 `trace_halt`）
+
+> 注：若不想扩展 `MUL/shift/EBREAK/x0 语义`，则 `mandelbrot` 只能退化为极小规模/极慢软件实现；本 SPEC 推荐把这些扩展当作“工具链可测”的必要条件。
+
+#### 13.3.3 编码（推荐沿用 RV64I/RV64M）
+编译器的 assembler 必须自行编码以下格式（无需引入外部汇编器）：
+- R-type：`[funct7][rs2][rs1][funct3][rd][opcode]`
+  - `ADD/SUB/AND/OR/XOR/MUL` 使用该格式
+- I-type：`[imm12][rs1][funct3][rd][opcode]`
+  - `ADDI/LD/JALR(可选)/移位立即数` 使用该格式
+- S-type：`[imm[11:5]][rs2][rs1][funct3][imm[4:0]][opcode]`
+  - `SD`
+- B-type：`[imm[12|10:5]][rs2][rs1][funct3][imm[4:1|11]][opcode]`
+  - `BEQ/BNE`
+- J-type：`[imm[20|10:1|11|19:12]][rd][opcode]`
+  - `JAL`
+- `EBREAK`：固定编码 `0x00100073`
+
+### 13.4 执行环境与结果约定（使端到端可验证）
+
+#### 13.4.1 内存映射（建议）
+- `IMEM_BASE = 0x1000`：指令从这里开始放置（word 地址对齐）
+- `DMEM_BASE = 0x0000`：数据存储器基址（testbench 模型）
+- `STACK_TOP = 0x0800`：栈顶（程序启动时设置 `sp=x2` 为该值；可参数化）
+- `RESULT_ADDR = 0x0000`：程序最终结果（64-bit）写入这里
+
+#### 13.4.2 程序启动/结束协议
+编译器必须在输出代码中插入 `_start`：
+1. 初始化 `sp`：`addi x2, x0, STACK_TOP`
+2. 调用/跳转到 `main`（可直接把 `main` 编译成入口并省略 call）
+3. 将 `main` 的返回值（约定在 `x10`）写入 `RESULT_ADDR`：`sd x10, 0(x0)`
+4. 执行 `ebreak` 终止
+
+testbench 行为：
+- 发现提交 `EBREAK` 或 `trace_halt` 后结束仿真
+- 从 `RESULT_ADDR` 读取 64-bit 值并打印
+- 若提供 `+expect=<u64>`，则比较一致性（不一致则 `$fatal`）
+
+### 13.5 C 子集（MiniC64，建议足够覆盖 3 个示例）
+
+#### 13.5.1 语法与类型
+- 仅支持 64-bit 有符号整数：
+  - `long` / `int64_t`（二选一，建议统一为 `long`）
+- 仅支持一个入口函数：
+  - `long main(void)` 或 `long main()`（无参数）
+- 变量：
+  - `long x;` / `long x = <expr>;`
+- 语句：
+  - 赋值：`x = <expr>;`
+  - 块：`{ ... }`
+  - 条件：`if (<expr>) <stmt> else <stmt>`（`else` 可选）
+  - 循环：`while (<expr>) <stmt>`
+  - 返回：`return <expr>;`
+- 表达式（至少）：
+  - 常量（十进制/十六进制）
+  - 变量引用
+  - 二元：`+ - * & | ^ << >> == !=`
+  - 一元：`-`
+  - 括号：`( ... )`
+
+> 建议：为了减少比较指令需求，示例程序尽量用 “计数器递减到 0（`!= 0`）” 的循环结构，从而只依赖 `BEQ/BNE` 与 `x0==0`。
+
+#### 13.5.2 语义约定
+- `0` 为假，非 `0` 为真
+- `==/!=` 结果必须规范化为 `0/1`
+- `<< >>` 的移位量限制为常量（便于先实现 `SLLI/SRLI/SRAI`）
+
+### 13.6 编译器结构（可直接实现的工程拆分）
+
+#### 13.6.1 目录与构建（建议）
+- `compiler/`：dune 工程
+  - `bin/godsoncc.ml`：CLI
+  - `lib/lexer.ml`：词法（ocamllex 或手写）
+  - `lib/parser.mly`：语法（menhir）
+  - `lib/ast.ml`：AST 定义
+  - `lib/sema.ml`：语义检查（类型/作用域）
+  - `lib/codegen.ml`：AST -> 线性汇编（含 label）
+  - `lib/encode_rv64.ml`：汇编 -> 32-bit word 编码
+  - `lib/emitter.ml`：输出 `.hex`，并可输出 `--dump-ast/--dump-asm`
+
+CLI 约定：
+```text
+godsoncc <input.c> -o <program.hex>
+  [--dump-ast] [--dump-asm] [--dump-hex]
+  [--stack-top <hex>] [--result-addr <hex>]
+```
+
+#### 13.6.2 AST（必须具备的最小节点）
+建议 AST（伪代码）：
+```ocaml
+type binop = Add | Sub | Mul | And | Or | Xor | Shl | Shr | Eq | Ne
+type expr =
+  | EInt of int64
+  | EVar of string
+  | EBin of binop * expr * expr
+  | ENeg of expr
+
+type stmt =
+  | SDecl of string * expr option
+  | SAssign of string * expr
+  | SIf of expr * stmt * stmt option
+  | SWhile of expr * stmt
+  | SBlock of stmt list
+  | SReturn of expr
+
+type program = { main : stmt list }
+```
+
+#### 13.6.3 Codegen（约束，保证可测）
+- 采用“栈上分配局部变量”的策略：
+  - 为每个局部变量分配 8-byte slot（`sd/ld`）
+  - `sp` 固定不变（或函数序言一次性调整），避免复杂栈指针回收
+- 表达式求值：
+  - 约定少量临时寄存器（如 `x10..x17`）做表达式计算
+  - 寄存器不足时允许把中间值 spill 到栈上临时槽
+- 逻辑真值：
+  - `Eq/Ne` 生成 `0/1`（例如用 `sub` 得到差，再通过分支设置 `0/1`）
+- 生成的控制流只依赖 `BEQ/BNE/JAL`：
+  - `while (cond)`：生成 `L_test / L_body / L_exit`，用 `beq cond_reg, x0, L_exit` 控制
+
+### 13.7 指令流格式（program.hex）
+- 文本文件，每行一个 32-bit 十六进制 word（建议 8 hex digits，不带 `0x`）
+- 第 0 行对应 `IMEM_BASE` 地址的指令 word
+- testbench 按 `pc` 从数组中取 4 条指令打包返回（`inst0` 低 32 位）
+
+### 13.8 端到端验收标准（必须全部通过）
+1. `compiler` 能编译 `factorial.c` 并在仿真中得到正确结果（`RESULT_ADDR`）
+2. `compiler` 能编译 `fibonacci.c` 并在仿真中得到正确结果
+3. `compiler` 能编译 `mandelbrot.c` 并在仿真中得到确定性结果（建议为 checksum）
+4. `--dump-ast` 输出与输入 C 一致的 AST 结构（可用于调试与单测）
+5. testbench 可通过 `+imem=<hexfile> +expect=<u64>` 做自动判定
 ## Agents Added Memories
 - 用 python 不用 python3
 - The user's operating system is: darwin
